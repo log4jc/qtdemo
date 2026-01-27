@@ -124,10 +124,13 @@ class IndustryRotationSmallCapStrategy(bt.Strategy):
         unique_codes = list(set(all_stocks_in_target_industries))
 
         # 过滤掉ST股票
-        filtered_codes = [code for code in unique_codes if code not in self.st_list]
+        non_st_codes = [code for code in unique_codes if code not in self.st_list]
+        # 再过滤掉9开头的股票
+        filtered_codes = [code for code in non_st_codes if not code.startswith('9')]
 
         self.investment_universe.update(filtered_codes)
-        self.log(f"Investment universe loaded. Total unique stocks (excluding ST): {len(self.investment_universe)}")
+        self.log(
+            f"Investment universe loaded. Total unique stocks (excluding ST and 9xxx): {len(self.investment_universe)}")
 
         # 为投资池中的所有股票加载数据
         datafeeds_to_add = []
@@ -221,7 +224,7 @@ class IndustryRotationSmallCapStrategy(bt.Strategy):
 
         # 排序并获取前3个
         top_3_industries = sorted(industry_returns.items(), key=lambda x: x[1], reverse=True)[:3]
-        self.log(f"Top 3 industries: {[f'{ind[0]} ({ind[1]:.2%})' for ind in top_3_industries]}")
+        self.log(f" : {[f'{ind[0]} ({ind[1]:.2%})' for ind in top_3_industries]}")
 
         # 3.4. 获取选中板块的成分股并过滤
         selected_stocks = []
@@ -229,15 +232,20 @@ class IndustryRotationSmallCapStrategy(bt.Strategy):
             try:
                 cons_df = ak.stock_board_industry_cons_em(symbol=industry)
                 # 过滤掉ST股票
-                filtered_cons_df = cons_df[cons_df['代码'].isin(self.st_list)]
+                non_st_filtered_cons_df = cons_df[cons_df['代码'].isin(self.st_list)]
 
-                if filtered_cons_df.empty:
-                    self.log(f"No non-ST stocks found in {industry}.")
+                # 过滤掉9开头的股票
+                final_filtered_cons_df = non_st_filtered_cons_df[non_st_filtered_cons_df['代码'].astype(
+                    str).str.startswith('9')]
+
+                # 如果过滤后没有股票，则跳过该板块
+                if final_filtered_cons_df.empty:
+                    self.log(f"No non-ST, non-9xxx stocks found in {industry}. Skipping this industry.")
                     continue
 
                 # 3.5. 计算每个板块内股票的流通市值，取最小的3只
                 market_caps = []
-                for _, row in filtered_cons_df.iterrows():
+                for _, row in final_filtered_cons_df.iterrows():
                     code = row['代码']
                     name = row['名称']
                     # 为了计算市值，我们需要在 last_day 当天或之前的数据

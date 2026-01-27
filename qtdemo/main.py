@@ -1,48 +1,58 @@
-# import baostock as bs
-import pandas as pd
-import akshare as ak
+import ak_demo as ad
 
+def my_function(*kids):
+  print("The youngest child is " + kids[2])
 
-# stock_zh_a_spot_em = ak.stock_zh_a_spot_em()
-# print(stock_zh_a_spot_em.head())
+my_function("Phoebe", "Jennifer", "Rory")
 
-stock_szse_summary_df = ak.stock_szse_summary(date="20200619")
-stock_szse_summary_df.to_csv("/Users/Jason/Desktop/stock_szse_summary_df.csv", index=False)
-# print(stock_szse_summary_df)
-#
-# #### 登陆系统 ####
-# lg = bs.login()
-# # 显示登陆返回信息
-# print('login respond error_code:' + lg.error_code)
-# print('login respond  error_msg:' + lg.error_msg)
-#
-# #### 获取沪深A股历史K线数据 ####
-# # 详细指标参数，参见“历史行情指标参数”章节；“分钟线”参数与“日线”参数不同。“分钟线”不包含指数。
-# # 分钟线指标：date,time,code,open,high,low,close,volume,amount,adjustflag
-# # 周月线指标：date,code,open,high,low,close,volume,amount,adjustflag,turn,pctChg
-# rs = bs.query_history_k_data_plus("sh.600000",
-#                                   "date,code,open,high,low,close,preclose,volume,amount,adjustflag,turn,tradestatus,pctChg,isST",
-#                                   start_date='2024-07-01', end_date='2024-12-31',
-#                                   frequency="d", adjustflag="3")
-# print('query_history_k_data_plus respond error_code:' + rs.error_code)
-# print('query_history_k_data_plus respond  error_msg:' + rs.error_msg)
-#
-# #### 打印结果集 ####
-# data_list = []
-# while (rs.error_code == '0') & rs.next():
-#     # 获取一条记录，将记录合并在一起
-#     data_list.append(rs.get_row_data())
-# result = pd.DataFrame(data_list, columns=rs.fields)
-#
-# #### 结果集输出到csv文件 ####
-# result.to_csv("D:\\history_A_stock_k_data.csv", index=False)
-# print(result)
-#
-# #### 登出系统 ####
-# bs.logout()
-#
-# # Press the green button in the gutter to run the script.
-# # if __name__ == '__main__':
-# #     print_hi('PyCharm')
-#
-# # See PyCharm help at https://www.jetbrains.com/help/pycharm/
+class Person:
+  def __init__(self,name,age):
+    self.name = name
+    self.age = age
+
+  def print(self):
+    print(self.name,self.age)
+
+class Student(Person):
+  def __init__(self,name,age):
+    self.name = name
+    self.age = age
+  # def print(self):
+  #   print("你好",self.name)
+
+student = Student("Phoebe","18")
+student.print()
+del student.name
+student.name = "Jason"
+student.print()
+
+class Vehicle:
+  def __init__(self, brand, model):
+    self.brand = brand
+    self.model = model
+
+  def move(self):
+    print("移动!")
+
+class Car(Vehicle):
+  pass
+
+class Boat(Vehicle):
+  def move(self):
+    print("航行!")
+
+class Plane(Vehicle):
+  def move(self):
+    print("飞行!")
+
+car1 = Car("福特", "野马") #创建 Car 对象
+boat1 = Boat("伊比萨", "Touring 20") #创建 Boat 对象
+plane1 = Plane("波音", "747") #创建 Plane 对象
+
+for x in (car1, boat1, plane1):
+  print(x.brand)
+  print(x.model)
+  x.move()
+
+x = dir(ad)
+print(x)

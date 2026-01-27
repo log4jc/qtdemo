@@ -19,7 +19,6 @@ os.environ['NO_PROXY'] = '*'  # Added NO_PROXY to ensure no domain is proxied
 
 class AkshareDataToDB:
     def __init__(self, config, start_date, end_date):
-        self.connection = pymysql.connect(**config)
         self.config = config
         self.start_date = start_date
         self.end_date = end_date
@@ -62,8 +61,26 @@ class AkshareDataToDB:
         finally:
             cursor.close()
 
+    @staticmethod
+    def is_exclude(stock_code):
+        if stock_code.startswith('9'):
+            return True
+        else:
+            return False
+
+    @staticmethod
+    def prefix(stock_code):
+        """根据股票代码格式化为akshare所需的带交易所前缀的代码"""
+        code_str = str(stock_code)
+        if code_str.startswith('6'):
+            return f"sh{code_str}"
+        elif code_str.startswith('0') or code_str.startswith('3'):
+            return f"sz{code_str}"
+        else:
+            return code_str  # 默认情况，可能需要根据实际情况调整
+
     # 获取风险警示股票
-    def extract_stock_zh_a_st_em_df(self):
+    def stock_zh_a_st_em(self):
         def handler(cursor):
             stock_zh_a_st_em_df = ak.stock_zh_a_st_em()
             if stock_zh_a_st_em_df.empty:
@@ -127,8 +144,48 @@ class AkshareDataToDB:
             self.extract_in_transaction(handler)
             time.sleep(10)
 
+    # 新浪-交易日历
     def tool_trade_date_hist_sina(self):
-        pass
+        def handler(cursor):
+            tool_trade_date_hist_sina_df = ak.tool_trade_date_hist_sina()
+            if tool_trade_date_hist_sina_df.empty:
+                return
+            sql_insert_one = "insert into tool_trade_date_hist_sina(trade_date) values(%s);"
+            for index, row in tool_trade_date_hist_sina_df.iterrows():
+                trade_date = row['trade_date']
+                data = (trade_date)
+                cursor.execute(sql_insert_one, data)
+
+        self.extract_in_transaction(handler)
+
+    # 新浪-历史行情数据
+    def stock_zh_a_daily(self, adjust):
+        stock_list = self.query_in_transaction(
+            lambda cursor: cursor.execute("select distinct a.stock_code from stock_board_industry_cons_em a where a.stock_code not in (select distinct stock from stock_zh_a_daily)"))
+        stock_list_str = [item[0] for item in stock_list]
+        for stock_code in stock_list_str:
+            if self.is_exclude(stock_code):
+                continue
+            else:
+                def handler(cursor):
+                    stock_zh_a_daily_qfq_df = ak.stock_zh_a_daily(symbol=self.prefix(stock_code), start_date=self.start_date, end_date=self.end_date, adjust=adjust)
+                    for index, row in stock_zh_a_daily_qfq_df.iterrows():
+                        date = row['date']
+                        open = row['open']
+                        close = row['close']
+                        high = row['high']
+                        low = row['low']
+                        volume = row['volume']
+                        amount = row['amount']
+                        outstanding_share = row['outstanding_share']
+                        turnover = row['turnover']
+                        data = (stock_code, adjust, date, open, close, high, low, volume, amount, outstanding_share, turnover)
+                        cursor.execute(sql_insert_one, data)
+
+                sql_insert_one = """insert into stock_zh_a_daily(stock, adjust, date, open, close, high, low, volume, amount, outstanding_share, turnover)
+                                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);"""
+                self.extract_in_transaction(handler)
+                time.sleep(10)
 
 
 # 获取所有A股实时行情 (注意：部分实时数据可能有延迟或限制)
@@ -166,12 +223,9 @@ class AkshareDataToDB:
 # stock_zh_a_daily_qfq_df = ak.stock_zh_a_daily(symbol="sz000001", start_date="20260123", end_date="20260126", adjust="qfq")
 # stock_zh_a_daily_qfq_df.to_excel("/Users/Jason/Desktop/stock_zh_a_daily_qfq_df.xlsx", index=False)
 
-
 # 新浪-交易日历
 # tool_trade_date_hist_sina_df = ak.tool_trade_date_hist_sina()
 # tool_trade_date_hist_sina_df.to_excel("/Users/Jason/Desktop/tool_trade_date_hist_sina_df.xlsx", index=False)
-
-# ['SHSE.000910', 'SHSE.000909', 'SHSE.000911', 'SHSE.000912', 'SHSE.000913', 'SHSE.000914']
 
 if __name__ == '__main__':
     # 配置参数
@@ -179,9 +233,16 @@ if __name__ == '__main__':
     end_date = "20251231"
     with AkshareDataToDB(mysql_config.local_mysql_config, start_date, end_date) as dataToDB:
         try:
-            # dataToDB.extract_stock_zh_a_st_em_df()
+            # 获取风险警示股票
+            # dataToDB.stock_zh_a_st_em()
+            # 获取板块成分股
             # dataToDB.stock_board_industry_cons_em()
-            dataToDB.stock_board_industry_hist_em("日k", "")
+            # 板块日频(板块历史涨跌幅)
+            # dataToDB.stock_board_industry_hist_em("日k", "")
+            # 新浪-交易日历
+            # dataToDB.tool_trade_date_hist_sina()
+            # 新浪-历史行情数据
+            dataToDB.stock_zh_a_daily("qfq")
         except Exception as e:
             print(f"An error occurred during operations: {e}")
             # 连接仍会在 with 语句结束时关闭

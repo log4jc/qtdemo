@@ -13,12 +13,12 @@ import akshare as ak
 # print(stock_bid_ask_em_df)
 
 #东财-获取风险警示
-stock_zh_a_st_em_df = ak.stock_zh_a_st_em()
-stock_zh_a_st_em_df.to_excel("/Users/Jason/Desktop/stock_zh_a_st_em_df.xlsx", index=False)
+# stock_zh_a_st_em_df = ak.stock_zh_a_st_em()
+# stock_zh_a_st_em_df.to_excel("/Users/Jason/Desktop/stock_zh_a_st_em_df.xlsx", index=False)
 
 #东财-行业板块
-stock_board_industry_name_em_df = ak.stock_board_industry_name_em()
-stock_board_industry_name_em_df.to_excel("/Users/Jason/Desktop/stock_board_industry_name_em_df.xlsx", index=False)
+# stock_board_industry_name_em_df = ak.stock_board_industry_name_em()
+# stock_board_industry_name_em_df.to_excel("/Users/Jason/Desktop/stock_board_industry_name_em_df.xlsx", index=False)
 
 #东财-板块日频
 # stock_board_industry_hist_em_df = ak.stock_board_industry_hist_em(symbol="小金属", start_date="20211201", end_date="20240222", period="日k", adjust="")
@@ -34,7 +34,7 @@ stock_board_industry_name_em_df.to_excel("/Users/Jason/Desktop/stock_board_indus
 
 #新浪-历史行情数据
 #取outstanding_share作为流动股本 * 收盘价close 作为流通市值用于代替总市值，取后复权
-# stock_zh_a_daily_qfq_df = ak.stock_zh_a_daily(symbol="sz000001", start_date="20260123", end_date="20260126", adjust="qfq")
+# stock_zh_a_daily_qfq_df = ak.stock_zh_a_daily(symbol="sh603402", start_date="20250101", end_date="20251231", adjust="qfq")
 # stock_zh_a_daily_qfq_df.to_excel("/Users/Jason/Desktop/stock_zh_a_daily_qfq_df.xlsx", index=False)
 
 

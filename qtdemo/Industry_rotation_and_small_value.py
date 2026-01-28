@@ -62,7 +62,7 @@ def run_strategy():
     stock_history_map = {}
     with akd.AkshareDataDAO(mysql_config.local_mysql_config, start_date.strftime('%Y%m%d'), end_date.strftime('%Y%m%d')) as dataToDB:
         try:
-            stock_history_map = dataToDB.getStockHistory(start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d'))
+            stock_history_map = dataToDB.get_stock_history(start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d'))
         except Exception as e:
             print(f"An error occurred during operations: {e}")
 

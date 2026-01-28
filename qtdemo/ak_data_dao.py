@@ -162,15 +162,19 @@ class AkshareDataDAO:
     # 新浪-历史行情数据
     def stock_zh_a_daily(self, adjust):
         stock_list = self.query_in_transaction(
-            lambda cursor: cursor.execute("select distinct a.stock_code from stock_board_industry_cons_em a where a.stock_code not in (select distinct stock from stock_zh_a_daily)"))
+            lambda cursor: cursor.execute(
+                "select distinct a.stock_code from stock_board_industry_cons_em a where a.stock_code not in (select distinct stock from stock_zh_a_daily)"))
         stock_list_str = [item[0] for item in stock_list]
         for stock_code in stock_list_str:
             if self.is_exclude(stock_code):
                 continue
             else:
                 def handler(cursor):
-                    stock_zh_a_daily_qfq_df = ak.stock_zh_a_daily(symbol=self.prefix(stock_code), start_date=self.start_date, end_date=self.end_date, adjust=adjust)
-                    sql_insert_one = """insert into stock_zh_a_daily(stock, adjust, date, open, close, high, low, volume, amount, outstanding_share, turnover)
+                    stock_zh_a_daily_qfq_df = ak.stock_zh_a_daily(symbol=self.prefix(stock_code),
+                                                                  start_date=self.start_date, end_date=self.end_date,
+                                                                  adjust=adjust)
+                    sql_insert_one = """insert into stock_zh_a_daily(stock, adjust, date, open, close, high, low,
+                                                                     volume, amount, outstanding_share, turnover)
                                         values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);"""
                     for index, row in stock_zh_a_daily_qfq_df.iterrows():
                         date = row['date']
@@ -182,14 +186,16 @@ class AkshareDataDAO:
                         amount = row['amount']
                         outstanding_share = row['outstanding_share']
                         turnover = row['turnover']
-                        data = (stock_code, adjust, date, open, close, high, low, volume, amount, outstanding_share, turnover)
+                        data = (stock_code, adjust, date, open, close, high, low, volume, amount, outstanding_share,
+                                turnover)
                         cursor.execute(sql_insert_one, data)
 
                 self.extract_in_transaction(handler)
                 time.sleep(10)
 
-    def getStockHistory(self, start_date, end_date):
-        stock_list = self.query_in_transaction(lambda cursor: cursor.execute("select distinct stock from stock_zh_a_daily"))
+    def get_stock_history(self, start_date, end_date):
+        stock_list = self.query_in_transaction(
+            lambda cursor: cursor.execute("select distinct stock from stock_zh_a_daily"))
         stock_list_str = [item[0] for item in stock_list]
         stock_history_map = {}
         for stock_code in stock_list_str:
@@ -206,10 +212,44 @@ class AkshareDataDAO:
                 low = row[4]
                 volume = row[5]
                 stock_history_lists.append((date, open, close, high, low, volume))
-            stock_history_map[stock_code] = self.toDataFrame(stock_history_lists, ['date','open','close','high','low','volume'])
+            if len(stock_history_lists) > 0:
+                stock_history_map[stock_code] = self.toDataFrame(stock_history_lists,
+                                                                 ['date', 'open', 'close', 'high', 'low', 'volume'])
 
-        return stock_history_map
+        return self.full_date(self.get_trade_date(start_date, end_date), stock_history_map)
 
+    def get_trade_date(self, start_date, end_date):
+        trade_date = self.query_in_transaction(
+            lambda cursor: cursor.execute(
+                "select trade_date from tool_trade_date_hist_sina where trade_date >= %s and trade_date <= %s order by trade_date asc ",
+                (start_date, end_date))
+        )
+        return [item[0] for item in trade_date]
+
+    def full_date(self, trade_dates, stock_history_map):
+        aligned_dataframes = {}
+        for symbol, df in stock_history_map.items():
+            # 2. 重新索引，确保日期范围完整
+            df_aligned = df.reindex(trade_dates)
+
+            # 3. 填充缺失值 (例如，用前一天的收盘价填充，或者用特定值表示停牌)
+            #    - 'close' 通常用 ffill，但 'volume' 应该填 0 或 NaN
+            #    - 'open', 'high', 'low' 在停牌日的处理需要谨慎，有时也用 ffill 或特殊逻辑
+            df_aligned['close'] = df_aligned['close'].fillna(method='ffill')
+            df_aligned['open'] = df_aligned['open'].fillna(df_aligned['close'])  # 或其他逻辑
+            df_aligned['high'] = df_aligned['high'].fillna(df_aligned['close'])
+            df_aligned['low'] = df_aligned['low'].fillna(df_aligned['close'])
+            df_aligned['volume'] = df_aligned['volume'].fillna(0)  # 成交量通常填 0
+            # 删除开始和结束时可能存在的、仍为 NaN 的行（如果数据真的不存在）
+            # df_aligned.dropna(how='all', subset=['close'], inplace=True)
+
+            # --- 关键修复：确保索引是 DatetimeIndex ---
+            # 有时 reindex 可能保留原索引类型，显式转换确保是 DatetimeIndex
+            if not isinstance(df_aligned.index, pd.DatetimeIndex):
+                df_aligned.index = pd.to_datetime(df_aligned.index)
+
+            aligned_dataframes[symbol] = df_aligned
+        return aligned_dataframes
 
     def toDataFrame(self, datas, header):
         df = pd.DataFrame(datas, columns=header)
@@ -219,6 +259,7 @@ class AkshareDataDAO:
         # 确保数值列为 float 类型
         df[['open', 'high', 'low', 'close', 'volume']] = df[['open', 'high', 'low', 'close', 'volume']].astype(float)
         return df
+
 
 # 获取所有A股实时行情 (注意：部分实时数据可能有延迟或限制)
 

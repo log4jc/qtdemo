@@ -1,4 +1,5 @@
 import mysql_config
+import pandas as pd
 import akshare as ak
 import pymysql
 import os
@@ -17,7 +18,7 @@ os.environ['https_proxy'] = ''
 os.environ['NO_PROXY'] = '*'  # Added NO_PROXY to ensure no domain is proxied
 
 
-class AkshareDataToDB:
+class AkshareDataDAO:
     def __init__(self, config, start_date, end_date):
         self.config = config
         self.start_date = start_date
@@ -169,6 +170,8 @@ class AkshareDataToDB:
             else:
                 def handler(cursor):
                     stock_zh_a_daily_qfq_df = ak.stock_zh_a_daily(symbol=self.prefix(stock_code), start_date=self.start_date, end_date=self.end_date, adjust=adjust)
+                    sql_insert_one = """insert into stock_zh_a_daily(stock, adjust, date, open, close, high, low, volume, amount, outstanding_share, turnover)
+                                        values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);"""
                     for index, row in stock_zh_a_daily_qfq_df.iterrows():
                         date = row['date']
                         open = row['open']
@@ -182,11 +185,40 @@ class AkshareDataToDB:
                         data = (stock_code, adjust, date, open, close, high, low, volume, amount, outstanding_share, turnover)
                         cursor.execute(sql_insert_one, data)
 
-                sql_insert_one = """insert into stock_zh_a_daily(stock, adjust, date, open, close, high, low, volume, amount, outstanding_share, turnover)
-                                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);"""
                 self.extract_in_transaction(handler)
                 time.sleep(10)
 
+    def getStockHistory(self, start_date, end_date):
+        stock_list = self.query_in_transaction(lambda cursor: cursor.execute("select distinct stock from stock_zh_a_daily"))
+        stock_list_str = [item[0] for item in stock_list]
+        stock_history_map = {}
+        for stock_code in stock_list_str:
+            param = (start_date, end_date, stock_code)
+            stock_history_list = self.query_in_transaction(
+                lambda cursor: cursor.execute("select date,open,close,high,low,volume from stock_zh_a_daily where date >= %s and date <= %s and stock = %s order by date asc ", param)
+            )
+            stock_history_lists = []
+            for row in stock_history_list:
+                date = row[0]
+                open = row[1]
+                close = row[2]
+                high = row[3]
+                low = row[4]
+                volume = row[5]
+                stock_history_lists.append((date, open, close, high, low, volume))
+            stock_history_map[stock_code] = self.toDataFrame(stock_history_lists, ['date','open','close','high','low','volume'])
+
+        return stock_history_map
+
+
+    def toDataFrame(self, datas, header):
+        df = pd.DataFrame(datas, columns=header)
+        # 确保日期列为 datetime 类型，并设置为索引
+        df['date'] = pd.to_datetime(df['date'])
+        df.set_index('date', inplace=True)
+        # 确保数值列为 float 类型
+        df[['open', 'high', 'low', 'close', 'volume']] = df[['open', 'high', 'low', 'close', 'volume']].astype(float)
+        return df
 
 # 获取所有A股实时行情 (注意：部分实时数据可能有延迟或限制)
 
@@ -231,8 +263,9 @@ if __name__ == '__main__':
     # 配置参数
     start_date = "20250101"
     end_date = "20251231"
-    with AkshareDataToDB(mysql_config.local_mysql_config, start_date, end_date) as dataToDB:
+    with AkshareDataDAO(mysql_config.local_mysql_config, start_date, end_date) as dataToDB:
         try:
+            pass
             # 获取风险警示股票
             # dataToDB.stock_zh_a_st_em()
             # 获取板块成分股
@@ -242,7 +275,7 @@ if __name__ == '__main__':
             # 新浪-交易日历
             # dataToDB.tool_trade_date_hist_sina()
             # 新浪-历史行情数据
-            dataToDB.stock_zh_a_daily("qfq")
+            # dataToDB.stock_zh_a_daily("qfq")
         except Exception as e:
             print(f"An error occurred during operations: {e}")
             # 连接仍会在 with 语句结束时关闭

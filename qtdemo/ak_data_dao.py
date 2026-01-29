@@ -4,6 +4,7 @@ import akshare as ak
 import pymysql
 import os
 import time
+from datetime import datetime
 
 target_industries = [
     "光伏设备", "电池", "生物制品", "钢铁行业",
@@ -112,7 +113,8 @@ class AkshareDataDAO:
     # 板块日频(板块历史涨跌幅)
     def stock_board_industry_hist_em(self, period, adjust):
         exclude = self.query_in_transaction(
-            lambda cursor: cursor.execute("select distinct industry from stock_board_industry_hist_em"))
+            lambda cursor: cursor.execute("select distinct industry from stock_board_industry_hist_em where date >= %s and date <= %s", (self.transforDate(self.start_date,'%Y%m%d','%Y-%m-%d'), self.transforDate(self.end_date, '%Y%m%d','%Y-%m-%d')))
+        )
         exclude_str = [item[0] for item in exclude]
         after_filter = [industries for industries in target_industries if industries not in exclude_str]
         for industry in after_filter:
@@ -145,6 +147,29 @@ class AkshareDataDAO:
             self.extract_in_transaction(handler)
             time.sleep(10)
 
+    def get_industry_hist(self, industry, start_date, end_date):
+        industries = []
+        industry_hist_sources = self.query_in_transaction(
+            lambda cursor: cursor.execute(
+                "select industry,date,open,close,highest,lowest,volume,price_change_range,price_change_value,value,amplitude,turnover_rate from stock_board_industry_hist_em where industry = %s and date >= %s and date <= %s order by date asc",(industry, self.transforDate(start_date, '%Y%m%d', '%Y-%m-%d'), self.transforDate(end_date, '%Y%m%d', '%Y-%m-%d')))
+        )
+        for industry_hist_source in industry_hist_sources:
+            industry_data = {}
+            industry_data['industry'] = industry_hist_source[0]
+            industry_data['date'] = industry_hist_source[1]
+            industry_data['open'] = industry_hist_source[2]
+            industry_data['close'] = industry_hist_source[3]
+            industry_data['highest'] = industry_hist_source[4]
+            industry_data['lowest'] = industry_hist_source[5]
+            industry_data['volume'] = industry_hist_source[6]
+            industry_data['price_change_range'] = industry_hist_source[7]
+            industry_data['price_change_value'] = industry_hist_source[8]
+            industry_data['value'] = industry_hist_source[9]
+            industry_data['amplitude'] = industry_hist_source[10]
+            industry_data['turnover_rate'] = industry_hist_source[11]
+            industries.append(industry_data)
+        return industries
+
     # 新浪-交易日历
     def tool_trade_date_hist_sina(self):
         def handler(cursor):
@@ -159,11 +184,19 @@ class AkshareDataDAO:
 
         self.extract_in_transaction(handler)
 
+    def get_trade_list_hist(self, date):
+        trade_date_source = self.query_in_transaction(
+            lambda cursor: cursor.execute(
+                "select trade_date from tool_trade_date_hist_sina where trade_date <= %s order by trade_date asc ",(self.transforDate(date, '%Y%m%d', '%Y-%m-%d')))
+        )
+        return [trade_date[0] for trade_date in trade_date_source]
+
     # 新浪-历史行情数据
     def stock_zh_a_daily(self, adjust):
         stock_list = self.query_in_transaction(
             lambda cursor: cursor.execute(
-                "select distinct a.stock_code from stock_board_industry_cons_em a where a.stock_code not in (select distinct stock from stock_zh_a_daily)"))
+                "select distinct a.stock_code from stock_board_industry_cons_em a where a.stock_code not in (select distinct stock from stock_zh_a_daily where date >= %s and date <= %s)", (self.transforDate(self.start_date,'%Y%m%d','%Y-%m-%d'), self.transforDate(self.end_date, '%Y%m%d','%Y-%m-%d')))
+        )
         stock_list_str = [item[0] for item in stock_list]
         for stock_code in stock_list_str:
             if self.is_exclude(stock_code):
@@ -191,9 +224,37 @@ class AkshareDataDAO:
                         cursor.execute(sql_insert_one, data)
 
                 self.extract_in_transaction(handler)
-                time.sleep(10)
+                time.sleep(5)
 
-    def get_stock_history(self, start_date, end_date):
+    def get_stock_history_per_industry(self, industry, trading_day, start_date, end_date):
+        stock_history_sources = self.query_in_transaction(
+            lambda cursor: cursor.execute("select date,open,close,high,low,volume, close * outstanding_share from stock_zh_a_daily where date >= %s and date <= %s and stock in (select stock_code from stock_board_industry_cons_em where industry = %s) and stock not in (select stock_code from stock_zh_a_st_em) and date = %s order by date asc",(self.transforDate(start_date,'%Y%m%d','%Y-%m-%d'), self.transforDate(end_date, '%Y%m%d','%Y-%m-%d'), industry, trading_day))
+        )
+        return self.parseStockHistory(stock_history_sources)
+
+    def get_stock_history(self, stock, trade_date):
+        stock_history_sources = self.query_in_transaction(
+            lambda cursor: cursor.execute(
+                "select date,open,close,high,low,volume, close * outstanding_share from stock_zh_a_daily where stock = %s and stock in (select stock_code from stock_board_industry_cons_em where industry = %s) and stock not in (select stock_code from stock_zh_a_st_em) and date = %s order by date asc",
+                (stock, trade_date))
+        )
+        return self.parseStockHistory(stock_history_sources)
+
+    def parseStockHistory(self, stock_history_sources):
+        stock_his_data = []
+        for stock_history_source in stock_history_sources:
+            stock_data = {}
+            stock_data['date'] = stock_history_source[0]
+            stock_data['open'] = stock_history_source[1]
+            stock_data['close'] = stock_history_source[2]
+            stock_data['high'] = stock_history_source[3]
+            stock_data['low'] = stock_history_source[4]
+            stock_data['volume'] = stock_history_source[5]
+            stock_data['mcc'] = stock_history_source[6]
+            stock_his_data.append(stock_data)
+        return stock_his_data
+
+    def get_stock_history_df(self, start_date, end_date):
         stock_list = self.query_in_transaction(
             lambda cursor: cursor.execute("select distinct stock from stock_zh_a_daily"))
         stock_list_str = [item[0] for item in stock_list]
@@ -260,6 +321,8 @@ class AkshareDataDAO:
         df[['open', 'high', 'low', 'close', 'volume']] = df[['open', 'high', 'low', 'close', 'volume']].astype(float)
         return df
 
+    def transforDate(self, dateStr, fromFormat, toFormat):
+        return datetime.strptime(dateStr, fromFormat).strftime(toFormat)
 
 # 获取所有A股实时行情 (注意：部分实时数据可能有延迟或限制)
 
@@ -302,17 +365,17 @@ class AkshareDataDAO:
 
 if __name__ == '__main__':
     # 配置参数
-    start_date = "20250101"
-    end_date = "20251231"
+    start_date = "20241230"
+    end_date = "20241231"
     with AkshareDataDAO(mysql_config.local_mysql_config, start_date, end_date) as dataToDB:
         try:
-            pass
+            # pass
             # 获取风险警示股票
             # dataToDB.stock_zh_a_st_em()
             # 获取板块成分股
             # dataToDB.stock_board_industry_cons_em()
             # 板块日频(板块历史涨跌幅)
-            # dataToDB.stock_board_industry_hist_em("日k", "")
+            dataToDB.stock_board_industry_hist_em("日k", "")
             # 新浪-交易日历
             # dataToDB.tool_trade_date_hist_sina()
             # 新浪-历史行情数据
